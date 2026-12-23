@@ -354,7 +354,7 @@ def annotate(bundle: Bundle, evidence: list[RepoEvidence],
                         sorted(set(remaining)))
 
     # A blank thesis leaves the brief without its one-line summary and Slack
-    # with one stitched from PR titles. Ask until there is one, capped so a
+    # with one written from the commits alone. Ask until there is one, capped so a
     # model that never answers cannot spin forever.
     tries = 0
     while not annotation.thesis and tries < _THESIS_TRIES_MAX:

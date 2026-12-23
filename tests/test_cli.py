@@ -633,13 +633,30 @@ class TestSlackFailureNotice(CliTestBase):
     """A configured-but-failing Slack announce must not be silent (D16):
     the terminal gets a warning pointing at the log."""
 
-    def _announce(self, fake_slack: mock.MagicMock) -> tuple[str, str]:
+    def _announce(self, fake_slack: mock.MagicMock,
+                  use_llm: bool = True) -> tuple[str, str]:
         self.cfg.slack_channel = "pull-requests"
         with mock.patch.dict(sys.modules, {"crux.slack": fake_slack}):
             with mock.patch.object(sys.modules["crux"], "slack", fake_slack,
                                    create=True):
                 return cli._announce_slack(self.cfg, self.info, 7, None,
-                                           mock.MagicMock())
+                                           mock.MagicMock(), use_llm=use_llm)
+
+    def test_no_review_means_a_sentence_from_the_commits(self) -> None:
+        # Never the last review's: the code may have changed since.
+        fake_slack = mock.MagicMock()
+        fake_slack.announce_pr.return_value = ("C777", "1.2")
+        with mock.patch("crux.blurb.from_commits", return_value="From now."):
+            self._announce(fake_slack)
+        self.assertEqual(fake_slack.announce_pr.call_args.kwargs["summary"],
+                         "From now.")
+
+    def test_no_llm_asks_claude_for_nothing(self) -> None:
+        fake_slack = mock.MagicMock()
+        fake_slack.announce_pr.return_value = ("C777", "1.2")
+        with mock.patch("crux.blurb.from_commits") as asked:
+            self._announce(fake_slack, use_llm=False)
+        asked.assert_not_called()
 
     def test_failed_announce_warns_on_the_terminal(self) -> None:
         fake_slack = mock.MagicMock()

@@ -29,6 +29,7 @@ import json
 import logging
 from typing import Callable
 
+import crux.blurb as blurb
 import crux.bundle as bundle_store
 import crux.candidates as candidates
 import crux.clones as clones
@@ -401,9 +402,9 @@ def _memories(diffs: list[superdiff.RepoDiff], cfg: Config) -> list[Memory]:
 
 
 def _summary_from_titles(bundle: Bundle) -> str:
-    """One sentence about the bundle without a review: its PRs' titles.
+    """One sentence about the bundle without Claude: its PRs' titles.
 
-    Only used when the review pass was skipped or gave no thesis. Best-effort:
+    The last resort: `--no-llm`, or Claude could not be reached. Best-effort:
     with no title to be had, the bundle's own name is still something to read.
     """
     titles: list[str] = []
@@ -464,7 +465,10 @@ def refresh(bundle: Bundle, cfg: Config, repo_root: str | None = None,
     # Set before rendering: the card carries the bundle's state (D38), and the
     # steps are part of what a teammate's machine needs.
     bundle.test_steps = list(annotation.integration_test)
-    bundle.summary = annotation.thesis or _summary_from_titles(bundle)
+    bundle.summary = (annotation.thesis
+                      or ("" if no_llm else blurb.from_commits(
+                          [rd.info() for rd in diffs], cfg))
+                      or _summary_from_titles(bundle))
     card = superrender.render_card(bundle, annotation, diffs, cfg)
     if not publish:
         # A dry run must show everything the real one would post, or the
