@@ -1048,6 +1048,7 @@ class TestBriefButtons(unittest.TestCase):
         with mock.patch.object(superact, "actor_login", return_value="pat"), \
              mock.patch.object(superact, "author_login",
                                side_effect=lambda m: logins[m.pr]), \
+             mock.patch.object(superact.supermerge, "is_merged", return_value=False), \
              mock.patch.object(superact, "_approve", return_value="") as approved, \
              mock.patch.object(superact.superpr, "merge",
                                return_value=(bundle.members, "1 of 2 landed")) as merged:
@@ -1061,6 +1062,23 @@ class TestBriefButtons(unittest.TestCase):
         self.assertEqual(bundle.members[0].state, "blocked")
         self.assertIn("you opened it", bundle.members[0].error)
         self.assertEqual(line, "1 of 2 landed")
+
+    def test_own_pr_merged_outside_crux_counts_as_landed(self) -> None:
+        import crux.superact as superact
+        bundle = self._bundle()
+        logins = {1: "pat", 2: "sam"}
+        with mock.patch.object(superact, "actor_login", return_value="pat"), \
+             mock.patch.object(superact, "author_login",
+                               side_effect=lambda m: logins[m.pr]), \
+             mock.patch.object(superact.supermerge, "is_merged", return_value=True), \
+             mock.patch.object(superact, "_approve", return_value=""), \
+             mock.patch.object(superact.superpr, "merge",
+                               return_value=(bundle.members, "2 landed")) as merged:
+            _results, _line, problems = superact.merge(bundle, Config())
+        self.assertEqual(problems, [])
+        self.assertEqual(bundle.members[0].state, "merged")
+        self.assertEqual(bundle.members[0].error, "")
+        self.assertEqual(merged.call_args.kwargs["skip"], set())
 
     def test_a_skipped_member_still_appears_in_the_merge_run(self) -> None:
         # A report that quietly omitted one would read as "everything landed".
