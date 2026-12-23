@@ -353,8 +353,8 @@ def annotate(bundle: Bundle, evidence: list[RepoEvidence],
             log.warning("plain-english lint (D15): jargon kept after retry: %s",
                         sorted(set(remaining)))
 
-    # A blank thesis has no fallback: the brief and the Slack announcement
-    # just lose their one-line summary. Ask until there is one, capped so a
+    # A blank thesis leaves the brief without its one-line summary and Slack
+    # with one stitched from PR titles. Ask until there is one, capped so a
     # model that never answers cannot spin forever.
     tries = 0
     while not annotation.thesis and tries < _THESIS_TRIES_MAX:

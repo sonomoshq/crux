@@ -87,6 +87,8 @@ ordered.
   human), replies in that message's **thread**; only posts a new top-level message otherwise.
   The message ts is saved in `RunState` as a fallback when the link has scrolled out of history.
   The copy never says Crux reviewed anything — a person reviews; Crux only announces the PR.
+  Every post, for a PR or a super PR, ends with a one-sentence summary: the review's own, else
+  the last review's, else the PR title (for a super PR, its PRs' titles, then its name).
   Runs on both the reviewed and trivial paths. Best-effort — never blocks or fails a review.
 - **D17 — Diff base is the branch's parent, not `main`:** a `post-checkout` hook silently
   records the branch a new branch was created from as `git config branch.<name>.cruxBase`

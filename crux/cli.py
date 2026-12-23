@@ -317,7 +317,8 @@ def _post_failure(info: RepoInfo | None, pr: int | None, exc: CruxError,
 # crux run  (and preview)
 # ---------------------------------------------------------------------------
 
-def _announce_slack(cfg, info: RepoInfo, pr: int, previous, log) -> tuple[str, str]:
+def _announce_slack(cfg, info: RepoInfo, pr: int, previous, log,
+                    summary: str = "") -> tuple[str, str]:
     """D16: post the PR to the Slack channel, or thread an update under an
     existing announcement. Best-effort; returns ('', '') when Slack is disabled
     or the call fails. previous.slack_ts is the fallback thread ts when the PR
@@ -335,7 +336,11 @@ def _announce_slack(cfg, info: RepoInfo, pr: int, previous, log) -> tuple[str, s
         _, author = post.pr_meta(info, pr)
         channel, ts = slack.announce_pr(
             cfg, info, pr, title, url, prev_ts,
-            author=slack.short_name(author or post.author_name(info)))
+            author=slack.short_name(author or post.author_name(info)),
+            # No review this time (trivial change, failed run): the last
+            # review's sentence, else announce_pr falls back to the title.
+            summary=summary or (previous.annotation.summary
+                                if previous and previous.annotation else ""))
         if ts:
             log.info("announced PR #%d to slack channel %s", pr, channel)
             post.notify_tty(f"💬 Crux: posted PR #{pr} to Slack")
@@ -684,7 +689,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
         # D16: announce the PR to Slack (or thread an update under an existing
         # message), and remember the thread ts for the next push.
-        slack_channel, slack_ts = _announce_slack(cfg, info, pr, previous, log)
+        slack_channel, slack_ts = _announce_slack(
+            cfg, info, pr, previous, log, summary=annotation.summary)
 
         state = RunState(
             version=STATE_VERSION, branch=info.branch,

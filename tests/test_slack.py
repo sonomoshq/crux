@@ -94,7 +94,7 @@ class AnnounceTest(unittest.TestCase):
         self.calls: list[tuple[str, dict | None]] = []
 
     def _run(self, history_messages, channel="C0123456", previous_ts="",
-             author="", head="h" * 40):
+             author="", head="h" * 40, summary=""):
         def fake_urlopen(req, timeout=None):
             payload = json.loads(req.data) if req.data else None
             self.calls.append((req.full_url, payload))
@@ -112,7 +112,8 @@ class AnnounceTest(unittest.TestCase):
             info = make_info()
             info.head_sha = head
             return slack.announce_pr(cfg, info, 7, "My PR", self.URL,
-                                     previous_ts, author=author)
+                                     previous_ts, author=author,
+                                     summary=summary)
 
     def _post_payload(self) -> dict:
         return next(p for u, p in self.calls if "chat.postMessage" in u)
@@ -124,6 +125,24 @@ class AnnounceTest(unittest.TestCase):
         self.assertNotIn("thread_ts", payload)     # a brand-new top-level message
         self.assertIn(self.URL, payload["text"])
         self.assertIn("New PR", payload["text"])
+
+    def test_every_pr_post_carries_a_one_sentence_summary(self):
+        self._run([{"text": "chatter", "ts": "1.0"}], summary="Adds a buffer.")
+        self.assertTrue(self._post_payload()["text"].endswith("\n_Adds a buffer._"))
+        self.calls.clear()
+        self._run([{"text": f"see {self.URL}", "ts": "9.9"}], head="i" * 40,
+                  summary="Adds a buffer.")
+        self.assertTrue(self._post_payload()["text"].endswith("\n_Adds a buffer._"))
+
+    def test_without_a_review_the_title_stands_in_as_the_summary(self):
+        self._run([{"text": "chatter", "ts": "1.0"}])
+        self.assertTrue(self._post_payload()["text"].endswith("\n_My PR_"))
+
+    def test_summary_line_is_one_escaped_line(self):
+        self.assertEqual(slack.summary_line("", "a\n b <c> & d"),
+                         "\n_a b &lt;c&gt; &amp; d_")
+        self.assertEqual(slack.summary_line("", ""), "")
+        self.assertLess(len(slack.summary_line("word " * 200)), 260)
 
     def test_new_message_names_the_repo_linked_before_the_pr_link(self):
         # The channel carries several repos' PRs: the announcement links the

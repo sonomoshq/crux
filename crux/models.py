@@ -486,6 +486,11 @@ class Bundle:
     # its order back without another model call.
     suggested_order: list[str] = field(default_factory=list)
     order_why: str = ""
+    # One sentence on what the bundle does, for every Slack post about it. The
+    # review pass's thesis, or one built from the PR titles when there was no
+    # review. Kept (and carried in the state block) because the merge ask and
+    # the merge report are posted later, often from a teammate's machine.
+    summary: str = ""
 
 
 @dataclass
