@@ -514,7 +514,16 @@ a repo can pick a different channel in its own `crux.toml`, or opt out with
    > `SLACK_BOT_TOKEN` env var if your setup manages secrets that way.
 
 On the first push Crux checks the channel for the PR link; if it's absent it
-posts a new message, and every later push replies in that message's thread. It's
+posts a new message, and every later push replies in that message's thread.
+
+When the PR lands, Crux says so in the same thread: who merged it, and the
+one-sentence summary. Merged with Crux, or with `gh pr merge` from Claude Code,
+that is right away. Merged anywhere else, such as the GitHub page, it is the next
+time the machine that announced the PR pushes, switches branch or starts a Claude
+Code session. `crux landed` checks on demand. PRs in a super PR are left to the
+super PR's own message.
+
+It's
 best-effort: if the token or scopes are missing, Crux logs a warning and the
 review proceeds normally.
 

@@ -60,6 +60,7 @@ _CMD_POS = (r"(?:^|[|;&\n(){}])\s*"
 _PUSH_RE = re.compile(_CMD_POS + r"git\b[^|;&\n]{0,200}?\bpush\b")
 _DRY_RUN_RE = re.compile(r"(?:--dry-run|\s-n)\b")
 _PR_CREATE_RE = re.compile(_CMD_POS + r"gh\s+pr\s+create\b")
+_PR_MERGE_RE = re.compile(_CMD_POS + r"gh\s+pr\s+merge\b")
 
 
 def _unquoted(cmd: str) -> str:
@@ -86,6 +87,16 @@ def _trigger(data: dict) -> str | None:
     if tool.startswith("mcp__") and tool.endswith(_MCP_TOOL_SUFFIXES):
         return "pr-create"
     return None
+
+
+def _merged_a_pr(data: dict) -> bool:
+    """True when this tool call ran `gh pr merge` or its MCP equivalent."""
+    tool = str(data.get("tool_name") or "")
+    if tool == "Bash":
+        tool_input = data.get("tool_input")
+        cmd = str(tool_input.get("command") or "") if isinstance(tool_input, dict) else ""
+        return bool(_PR_MERGE_RE.search(_unquoted(cmd)))
+    return tool.startswith("mcp__") and tool.endswith("merge_pull_request")
 
 
 def _git_hook_covers_push(root: str) -> bool:
@@ -124,6 +135,14 @@ def _git_hook_covers_push(root: str) -> bool:
 
 
 def _handle(data: dict, spawn) -> None:
+    if _merged_a_pr(data):
+        # D42. No scope check: only PRs Crux announced are looked at, and
+        # those were in scope. Independent of the review trigger below, since
+        # one command can push and merge.
+        import crux.cli as cli
+        import crux.landed as landed
+        if landed.pending():
+            spawn(["landed", "--delay", "5"], logging.getLogger(cli.LOG_NAME))
     trigger = _trigger(data)
     if trigger is None:
         return

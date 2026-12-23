@@ -231,6 +231,35 @@ def super_id(bundle) -> str:
     return f"#{bundle.issue or bundle.number}"
 
 
+def _escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+# A PR and a super PR go through the same three posts, so both are worded here
+# and nowhere else (D42): <emoji> <linked name> <what happened> — <detail>.
+
+def pr_name(repo: str, pr: int) -> str:
+    """"Crux PR #18", beside `Super PR #17`: a number needs its repo."""
+    return f"{repo} PR #{pr}"
+
+
+def _link(url: str, name: str) -> str:
+    return f"<{url}|*{name}*>" if url else f"*{name}*"
+
+
+def _new_text(emoji: str, url: str, name: str, by: str, detail: str) -> str:
+    return f"{emoji} {_link(url, name)}{' ' + by if by else ''} — {detail}"
+
+
+def _updated_text(url: str, name: str, detail: str) -> str:
+    return f"🔄 {_link(url, name)} was updated — {detail}."
+
+
+def _landed_text(url: str, name: str, what: str, merger: str) -> str:
+    by = f" by {merger.rstrip('.')}" if merger else ""
+    return f"✅ {_link(url, name)} landed — {what}{by}."
+
+
 def repo_names(members: list, cap: int = 4) -> str:
     """"web, api" — the bundle's repos by bare name.
 
@@ -261,9 +290,7 @@ def summary_line(*candidates: str) -> str:
             continue
         if len(text) > _SUMMARY_MAX:
             text = text[:_SUMMARY_MAX].rsplit(" ", 1)[0] + "…"
-        text = (text.replace("&", "&amp;").replace("<", "&lt;")
-                .replace(">", "&gt;"))
-        return f"\n_{text}_"
+        return f"\n_{_escape(text)}_"
     return ""
 
 
@@ -287,11 +314,6 @@ def announce_pr(cfg: Config, info: RepoInfo, pr: int, title: str, url: str,
     if not channel_id:
         return "", ""
 
-    # The channel usually carries several repos' PRs: name the repo, linked,
-    # before the PR link, so a reader knows where the PR lives at a glance.
-    repo_link = (f"<https://github.com/{info.owner}/{info.repo}"
-                 f"|{info.owner}/{info.repo}>")
-
     # Several crux runs fire for one push/PR-create (git hook, Claude hook,
     # manual `crux run`). Without a lock they all scan the channel, see no
     # link, and each post a new root message. Serialize per PR, and let a run
@@ -301,10 +323,12 @@ def announce_pr(cfg: Config, info: RepoInfo, pr: int, title: str, url: str,
         if prev.get("head") == info.head_sha and prev.get("ts"):
             return prev.get("channel", channel_id), prev["ts"]
         channel, ts = _announce_unlocked(token, channel_id, info, pr, title,
-                                         url, repo_link, previous_ts, author,
-                                         summary)
+                                         url, previous_ts, author, summary)
         if ts:
-            marker.write({"channel": channel, "ts": ts, "head": info.head_sha})
+            # slug/pr/summary are for crux/landed.py, which reports the merge.
+            marker.write({"channel": channel, "ts": ts, "head": info.head_sha,
+                          "slug": f"{info.owner}/{info.repo}", "pr": pr,
+                          "summary": summary or prev.get("summary", "")})
         return channel, ts
 
 
@@ -346,29 +370,68 @@ def _announce_lock(info: RepoInfo, pr: int):
             os.close(fd)
 
 
-def _announce_unlocked(token, channel_id, info, pr, title, url, repo_link,
+def _announce_unlocked(token, channel_id, info, pr, title, url,
                        previous_ts, author, summary="") -> tuple[str, str]:
+    name = pr_name(info.repo, pr)
     root_ts = _find_pr_message_ts(token, channel_id, url) or previous_ts
     if root_ts:
         _call("chat.postMessage", token, payload={
             "channel": channel_id,
             "thread_ts": root_ts,
-            "text": (f"🔄 New commits pushed to <{url}|#{pr} {title}>"
+            "text": (_updated_text(url, name, "new commits pushed")
                      + summary_line(summary, title)),
         })
         return channel_id, root_ts
 
-    by = credit([author])
-    who = f" {by}" if by else ""
     body = _call("chat.postMessage", token, payload={
         "channel": channel_id,
         "unfurl_links": True,
-        "text": (f"🔍 New PR up for review{who} in {repo_link}: "
-                 f"<{url}|#{pr} {title}>" + summary_line(summary, title)),
+        "text": (_new_text("🔍", url, name, credit([author]), _escape(title))
+                 + summary_line(summary, title)),
     })
     if not body:
         return "", ""
     return channel_id, body.get("ts", "")
+
+
+def _already_landed(token: str, channel_id: str, root_ts: str, url: str) -> bool:
+    """True when this thread already says the PR landed. Another machine may
+    have noticed the same merge first; its marker is not on this one."""
+    body = _call("conversations.replies", token,
+                 params={"channel": channel_id, "ts": root_ts, "limit": 200})
+    return any(url in (m.get("text") or "") and "> landed" in m["text"]
+               for m in (body or {}).get("messages", []))
+
+
+def announce_pr_landed(cfg: Config, slug: str, pr: int, title: str, url: str,
+                       merger: str = "", summary: str = "",
+                       channel_id: str = "", root_ts: str = "",
+                       ) -> tuple[str, str, bool]:
+    """D42: `announce_super_merge` for one ordinary PR, threaded the same way.
+
+    *channel_id* is where it was announced, which may not be this config's
+    channel. Returns (channel_id, root_ts, posted): posted is False when the
+    thread already said so, and the first two are empty when Slack failed.
+    """
+    if not enabled(cfg):
+        return "", "", False
+    token = _token(cfg)
+    channel_id = channel_id or _resolve_channel(cfg, token) or ""
+    if not channel_id:
+        return "", "", False
+    thread = root_ts or _find_pr_message_ts(token, channel_id, url)
+    if thread and _already_landed(token, channel_id, thread, url):
+        return channel_id, thread, False
+
+    text = _landed_text(url, pr_name(slug.split("/")[-1], pr), "merged", merger)
+    payload = {"channel": channel_id, "unfurl_links": False,
+               "text": text + summary_line(summary, title)}
+    if thread:
+        payload["thread_ts"] = thread
+    body = _call("chat.postMessage", token, payload=payload)
+    if not body:
+        return "", "", False
+    return channel_id, thread or body.get("ts", ""), True
 
 
 def announce_super(cfg: Config, bundle, url: str, thesis: str = "",
@@ -394,8 +457,7 @@ def announce_super(cfg: Config, bundle, url: str, thesis: str = "",
         return "", ""
 
     where = repo_names(bundle.members)
-    label = (f"Super PR {super_id(bundle)} — {len(bundle.members)} PRs across "
-             f"{where}")
+    name = f"Super PR {super_id(bundle)}"
     about = summary_line(thesis, bundle.summary, bundle.name)
 
     root_ts = _find_pr_message_ts(token, channel_id, url) or previous_ts
@@ -403,8 +465,7 @@ def announce_super(cfg: Config, bundle, url: str, thesis: str = "",
         _call("chat.postMessage", token, payload={
             "channel": channel_id,
             "thread_ts": root_ts,
-            "text": (f"🔄 <{url}|{label}> was updated — Crux refreshed the brief."
-                     + about),
+            "text": _updated_text(url, name, "Crux refreshed the brief") + about,
         })
         return channel_id, root_ts
 
@@ -412,10 +473,8 @@ def announce_super(cfg: Config, bundle, url: str, thesis: str = "",
     # here" line: one thing to click, named in plain words. "Super PR" spelled
     # out because a bare "#17" would read as an ordinary PR number.
     by = credit(list(authors or []))
-    text = f"🦸 <{url}|*Super PR {super_id(bundle)}*>"
-    text += f" {by}" if by else ""
-    text += f" — {len(bundle.members)} PRs across {where}"
-    text += about
+    text = _new_text("🦸", url, name, by,
+                     f"{len(bundle.members)} PRs across {where}") + about
     body = _call("chat.postMessage", token, payload={
         "channel": channel_id,
         "unfurl_links": False,  # the brief is a private issue; a preview leaks
@@ -461,7 +520,7 @@ def announce_super_needs_merger(cfg: Config, bundle, url: str, login: str,
 
 def announce_super_merge(cfg: Config, bundle, url: str,
                          results: list, root_ts: str = "",
-                         note: str = "") -> tuple[str, str]:
+                         note: str = "", merger: str = "") -> tuple[str, str]:
     """D37: report a merge run in the bundle's Slack thread.
 
     Threaded under the announcement rather than posted fresh: the merge is the
@@ -475,16 +534,17 @@ def announce_super_merge(cfg: Config, bundle, url: str,
     if not channel_id:
         return "", ""
 
+    name = f"Super PR {super_id(bundle)}"
     landed = [m for m in results if m.state == "merged"]
     blocked = [m for m in results if m.state != "merged"]
     if blocked:
-        text = (f"⚠️ Super PR {super_id(bundle)}: {len(landed)} of "
+        text = (f"⚠️ {_link(url, name)}: {len(landed)} of "
                 f"{len(results)} landed. Still blocked:\n"
                 + "\n".join(f"• {m.owner}/{m.repo}#{m.pr} — {m.error or 'blocked'}"
                             for m in blocked))
     else:
-        text = (f"✅ Super PR {super_id(bundle)} landed — all {len(landed)} "
-                f"PR{'s' if len(landed) != 1 else ''} merged.")
+        count = f"all {len(landed)} PR{'s' if len(landed) != 1 else ''} merged"
+        text = _landed_text(url, name, count, merger)
     text += summary_line(bundle.summary, bundle.name)
 
     payload = {"channel": channel_id, "text": text, "unfurl_links": False}

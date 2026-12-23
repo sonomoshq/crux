@@ -195,3 +195,16 @@ def test_no_owners_configured_means_nothing_runs_and_says_how(monkeypatch, tmp_p
     with caplog.at_level(logging.WARNING):
         assert cli._hook_scope(log) is None
     assert 'owners = ["someone"]' in caplog.text
+
+
+def test_gh_pr_merge_looks_for_landed_prs(monkeypatch):
+    # D42. Not a review trigger, and a mention inside quotes is not a merge.
+    monkeypatch.setattr("crux.landed.pending", lambda: [("o/r", 7)])
+    spawned = []
+    for payload in (_payload("cd x && gh pr merge 7 --squash"),
+                    _payload(tool="mcp__github__merge_pull_request"),
+                    _payload('git commit -m "then gh pr merge 7"'),
+                    _payload("gh pr view 7")):
+        autorun.run(io.StringIO(json.dumps(payload)),
+                    spawn=lambda args, log: spawned.append(args))
+    assert spawned == [["landed", "--delay", "5"]] * 2

@@ -44,6 +44,15 @@ from crux.models import (SUPER_ENV, Bundle, BundleMember, Candidate, ChangeMap,
                          SuperAnnotation, SuperCheck)
 
 
+def setUpModule() -> None:
+    # D42: merges and hooks look for landed PRs. Never this machine's real
+    # ones: that would post to the real Slack channel.
+    for name in ("due", "report_quietly"):
+        patch = mock.patch(f"crux.landed.{name}", return_value=False)
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
+
 def git(args: list[str], cwd: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True,
                           text=True, check=True).stdout.strip()
@@ -668,9 +677,22 @@ class TestSuperSlack(unittest.TestCase):
         cfg = Config(slack_channel="C0123456")
         with mock.patch("crux.slack.urllib.request.urlopen",
                         side_effect=self._fake([])):
-            slack.announce_super_merge(cfg, self._bundle(), self.URL, results)
-        self.assertIn("landed", self._post()["text"])
-        self.assertNotIn("blocked", self._post()["text"])
+            slack.announce_super_merge(cfg, self._bundle(), self.URL, results,
+                                       merger="Sam R.")
+        # The same words an ordinary PR gets (D42), from the same formatter.
+        self.assertTrue(self._post()["text"].startswith(
+            f"✅ <{self.URL}|*Super PR #17*> landed — all 1 PR merged by Sam R.\n"))
+
+    def test_merge_report_survives_not_knowing_who_merged(self) -> None:
+        import crux.superact as superact
+        import crux.superpr as superpr
+        with mock.patch("crux.slack.enabled", return_value=True), \
+             mock.patch.object(superact, "actor_login",
+                               side_effect=superact.ActError("no login")), \
+             mock.patch("crux.slack.announce_super_merge",
+                        return_value=("C", "1")) as said:
+            superpr._report_slack(self._bundle(), Config(), [])
+        self.assertEqual(said.call_args.kwargs["merger"], "")
 
 
 class TestSuperSlackSummary(TestSuperSlack):

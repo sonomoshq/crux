@@ -57,6 +57,15 @@ SIBLINGS = [
 PRE_PUSH_ARGV = ["pre-push", "origin", "git@github.com:example-org/demo.git"]
 
 
+def setUpModule() -> None:
+    # D42: merges and hooks look for landed PRs. Never this machine's real
+    # ones: that would post to the real Slack channel.
+    for name in ("due", "report_quietly"):
+        patch = mock.patch(f"crux.landed.{name}", return_value=False)
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
+
 def make_hunk() -> Hunk:
     return Hunk(id="a.py:1", file="a.py", old_start=1, old_count=1,
                 new_start=1, new_count=2, patch="@@ -1,1 +1,2 @@\n+x = 1\n x\n")

@@ -578,9 +578,16 @@ def _report_slack(bundle: Bundle, cfg: Config,
         import crux.slack as slack
         if not slack.enabled(cfg):
             return
+        import crux.landed as landed
+        import crux.superact as superact
+        try:
+            merger = landed.person(superact.actor_login())
+        except CruxError:
+            merger = ""  # costs the credit, never the report
         url = superpost.issue_url(bundle.home, bundle.issue) if bundle.issue else ""
         channel, ts = slack.announce_super_merge(
-            cfg, bundle, url, results, root_ts=bundle.slack_ts, note=note)
+            cfg, bundle, url, results, root_ts=bundle.slack_ts, note=note,
+            merger=merger)
         if ts and not bundle.slack_ts:
             bundle.slack_channel, bundle.slack_ts = channel, ts
     except Exception as exc:

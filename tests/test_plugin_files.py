@@ -62,7 +62,8 @@ class TestHooksJson(unittest.TestCase):
     def test_post_tool_use_watches_bash_and_github_mcp(self) -> None:
         matcher = self.hooks["PostToolUse"][0]["matcher"]
         for tool in ("Bash", "mcp__github__create_pull_request",
-                     "mcp__github__push_files"):
+                     "mcp__github__push_files",
+                     "mcp__github__merge_pull_request"):
             self.assertIn(tool, matcher)
 
 

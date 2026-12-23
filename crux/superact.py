@@ -323,6 +323,8 @@ def merge_pr(slug: str, pr: int, login: str = "",
         import crux.zenlink as zenlink
         owner, _, name = slug.partition("/")
         retire_tickets(zenlink.pr_key(owner, name, pr))
+        import crux.landed as landed
+        landed.report_quietly(slug, pr)
         return True, f"approved and merged {slug}#{pr}"
     return False, (error + "; " if error else "") + f"{slug}#{pr} {why}"
 
@@ -353,6 +355,8 @@ def admin_merge_pr(slug: str, pr: int, login: str = "",
     import crux.zenlink as zenlink
     owner, _, name = slug.partition("/")
     retire_tickets(zenlink.pr_key(owner, name, pr))
+    import crux.landed as landed
+    landed.report_quietly(slug, pr)
     return True, f"merged {slug}#{pr} on admin rights, with no approval"
 
 

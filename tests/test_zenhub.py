@@ -19,6 +19,15 @@ from crux import zenhub, zenlink
 from crux.models import Bundle, BundleMember, Config, CruxError, ZenLink, ZenTicket
 
 
+def setUpModule() -> None:
+    # D42: merges and hooks look for landed PRs. Never this machine's real
+    # ones: that would post to the real Slack channel.
+    for name in ("due", "report_quietly"):
+        patch = mock.patch(f"crux.landed.{name}", return_value=False)
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
+
 def cfg_on(**over) -> Config:
     """A Config with Zenhub switched on (the key comes from the env stub)."""
     cfg = Config()
