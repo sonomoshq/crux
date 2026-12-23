@@ -1826,10 +1826,10 @@ def _zen_auto_link(cfg, info, pr: int, texts: list[str]) -> bool:
 
     The no-terminal route in: a PR opened from an agent session or CI never
     sees the pre-push question, but the author already said which ticket in
-    writing — as ZH-N, or as a GitHub issue (`#318`, `Locke#318`,
-    `owner/repo#318`, `GH-318`, `issue-318`, a branch like `fix/318-…`). A
-    GitHub ref links only if Zenhub knows it as an open issue that is not a
-    PR or an epic, so a stray `#N` costs a lookup, never a wrong link. Only
+    writing — as ZH-N, as a GitHub issue after a closing keyword
+    (`Closes #318`, `Fixes owner/repo#318`) or in the branch name (`fix/318-…`).
+    A GitHub ref links only if Zenhub knows it as an open issue that is not a
+    PR or an epic. Only
     when Zenhub is configured (workspace AND key) and nothing is linked yet.
     *texts* starts with the branch name. True when it linked something.
     Never raises.

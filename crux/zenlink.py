@@ -285,17 +285,15 @@ def named_zh_numbers(*texts: str) -> list[int]:
     return found
 
 
-# GitHub issue references a PR author writes on purpose: `owner/repo#N`,
-# `repo#N`, `#N`, `GH-N`, `issue-N`. Each is only a candidate — the auto-link
-# keeps it only if Zenhub knows it as an open, non-planning issue (a `#N` that
-# is a PR is refused by `zenhub.issue_by_ref`).
-_GH_REF_RE = re.compile(
-    r"(?:(?<![\w./-])(?:(?P<owner>[\w.-]+)/)?(?P<repo>[\w.-]+))?"
-    r"(?:#|\bgh-|\bissues?[-_/])(?P<num>\d{1,6})\b", re.IGNORECASE)
-# URLs are read whole, so `…/other/issues/5` never reads as issue 5 here.
-_URL_RE = re.compile(r"https?://\S+")
-_ISSUE_URL_RE = re.compile(
-    r"https?://github\.com/([\w.-]+/[\w.-]+)/issues/(\d{1,6})\b", re.IGNORECASE)
+# GitHub issues a PR says it finishes: a closing keyword, then `#N`, `repo#N`,
+# `owner/repo#N`, `GH-N` or the issue's URL. A passing "see #N" is not one —
+# what gets linked is closed when the PR lands. Each is still only a candidate:
+# Zenhub must know it as an open, non-planning issue.
+_CLOSING_REF_RE = re.compile(
+    r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b:?\s+"
+    r"(?:https?://github\.com/(?P<url>[\w.-]+/[\w.-]+)/issues/"
+    r"|(?:(?:(?P<owner>[\w.-]+)/)?(?P<repo>[\w.-]+))?(?:#|GH-))"
+    r"(?P<num>\d{1,6})\b", re.IGNORECASE)
 # A branch segment naming the issue: `fix/318-thing`, `feat/issue-318`, `gh-318`.
 _NAMED_BRANCH_RE = re.compile(
     r"^(?:(?:gh|issues?)[-_](\d{1,6})(?=[-_]|$)|(\d{1,6})[-_])", re.IGNORECASE)
@@ -306,10 +304,10 @@ GH_REF_LIMIT = 5
 
 def named_gh_refs(slug: str, branch: str, *texts: str,
                   exclude: int = 0) -> list[tuple[str, int]]:
-    """GitHub issues the branch, PR or commits name, as (owner/repo, N), in
-    order of first mention. *slug* is the PR's own repo — where a bare `#N`
-    and a branch number point; `repo#N` keeps the PR's owner. *exclude* is
-    the PR's own number. ZH-N is `named_zh_numbers`' business, not this."""
+    """GitHub issues the branch names or the PR and commits say they close, as
+    (owner/repo, N), in order of first mention. *slug* is the PR's own repo —
+    where a bare `#N` and a branch number point; `repo#N` keeps the PR's owner.
+    *exclude* is the PR's own number. ZH-N is `named_zh_numbers`' business."""
     owner = slug.split("/", 1)[0]
     found: list[tuple[str, int]] = []
 
@@ -322,20 +320,16 @@ def named_gh_refs(slug: str, branch: str, *texts: str,
         if lead:
             add((slug, int(lead.group(1) or lead.group(2))))
     for text in texts:
-        text = text or ""
-        for url in _ISSUE_URL_RE.finditer(text):
-            add((url.group(1), int(url.group(2))))
-        for m in _GH_REF_RE.finditer(_URL_RE.sub(" ", text)):
-            if _ZH_NAMED_RE.match(m.group(0).lstrip()) or (
-                    (m.group("repo") or "").lower() == "zh"):
+        for m in _CLOSING_REF_RE.finditer(text or ""):
+            url, repo, num = m.group("url"), m.group("repo"), int(m.group("num"))
+            if url:
+                add((url, num))
+            elif (repo or "").lower() == "zh":
                 continue
-            repo = m.group("repo")
-            if m.group("owner"):
-                add((f"{m.group('owner')}/{repo}", int(m.group("num"))))
-            elif repo and m.group(0)[len(repo)] == "#":
-                add((f"{owner}/{repo}", int(m.group("num"))))
+            elif repo:
+                add((f"{m.group('owner') or owner}/{repo}", num))
             else:
-                add((slug, int(m.group("num"))))
+                add((slug, num))
     return found[:GH_REF_LIMIT]
 
 

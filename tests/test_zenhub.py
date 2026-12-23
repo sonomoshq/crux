@@ -381,39 +381,35 @@ class NamedZhTest(unittest.TestCase):
 class NamedGhRefsTest(unittest.TestCase):
     SLUG = "example-org/Widget"
 
-    def test_an_issue_url_points_at_its_own_repo(self):
-        refs = zenlink.named_gh_refs(
-            "o/here", "main", "see https://github.com/other/there/issues/5")
-        self.assertEqual(refs, [("other/there", 5)])
+    def refs(self, *texts, branch="", **kw):
+        return zenlink.named_gh_refs(self.SLUG, branch, *texts, **kw)
 
-    def test_a_pull_url_or_foreign_url_path_is_not_an_issue_here(self):
-        refs = zenlink.named_gh_refs(
-            "o/here", "main",
-            "https://github.com/o/there/pull/6 https://example.com/x/issues/7")
-        self.assertEqual(refs, [])
+    def test_a_closing_keyword_resolves_to_a_repo(self):
+        self.assertEqual(self.refs(
+            "Closes #318", "fixes: Gadget#138", "Resolved other-org/Thing#9",
+            "FIX GH-7",
+            "closes https://github.com/other/there/issues/5"),
+            [(self.SLUG, 318), ("example-org/Gadget", 138),
+             ("other-org/Thing", 9), (self.SLUG, 7), ("other/there", 5)])
+
+    def test_a_passing_mention_is_not_a_link(self):
+        self.assertEqual(self.refs(
+            "see #341", "follow-up in Gadget#400", "fix(run): thing (#318)",
+            "prefix #3, GH-7 and issue-8",
+            "https://github.com/o/there/issues/5",
+            "Closes https://github.com/o/there/pull/6"), [])
 
     def test_a_branch_segment_naming_the_issue_counts(self):
-        for branch in ("feat/issue-318", "fix/gh-318-thing"):
-            self.assertEqual(zenlink.named_gh_refs("o/here", branch),
-                             [("o/here", 318)], branch)
-
-    def test_every_written_form_resolves_to_a_repo(self):
-        self.assertEqual(zenlink.named_gh_refs(
-            self.SLUG, "fix/318-no-sg",
-            "fix(run): thing (#318)",
-            "Closes #318. See Gadget#138, other-org/Thing#9, GH-7 and issue-8"),
-            [(self.SLUG, 318), ("example-org/Gadget", 138),
-             ("other-org/Thing", 9), (self.SLUG, 7), (self.SLUG, 8)])
+        for branch in ("fix/318-thing", "feat/issue-318", "fix/gh-318-thing"):
+            self.assertEqual(self.refs(branch=branch), [(self.SLUG, 318)], branch)
 
     def test_the_prs_own_number_and_zh_refs_are_skipped(self):
-        self.assertEqual(zenlink.named_gh_refs(
-            self.SLUG, "feat/x", "Merge pull request #42", "ZH-12 zh#13",
-            exclude=42), [])
+        self.assertEqual(self.refs("Closes #42", "Closes ZH-12, fixes zh#13",
+                                   exclude=42), [])
 
     def test_lookups_are_bounded(self):
-        many = " ".join(f"#{n}" for n in range(1, 30))
-        self.assertEqual(len(zenlink.named_gh_refs(self.SLUG, "", many)),
-                         zenlink.GH_REF_LIMIT)
+        many = " ".join(f"closes #{n}" for n in range(1, 30))
+        self.assertEqual(len(self.refs(many)), zenlink.GH_REF_LIMIT)
 
 
 # ---------------------------------------------------------------------------
