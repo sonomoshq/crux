@@ -31,7 +31,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|mcp__github__create_pull_request|mcp__github__push_files",
+        "matcher": "Bash|mcp__github__create_pull_request|mcp__github__push_files|mcp__github__merge_pull_request",
         "hooks": [
           {
             "type": "command",

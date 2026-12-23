@@ -304,7 +304,10 @@ def announce_pr(cfg: Config, info: RepoInfo, pr: int, title: str, url: str,
                                          url, repo_link, previous_ts, author,
                                          summary)
         if ts:
-            marker.write({"channel": channel, "ts": ts, "head": info.head_sha})
+            # slug/pr/summary are for crux/landed.py, which reports the merge.
+            marker.write({"channel": channel, "ts": ts, "head": info.head_sha,
+                          "slug": f"{info.owner}/{info.repo}", "pr": pr,
+                          "summary": summary or prev.get("summary", "")})
         return channel, ts
 
 
@@ -369,6 +372,48 @@ def _announce_unlocked(token, channel_id, info, pr, title, url, repo_link,
     if not body:
         return "", ""
     return channel_id, body.get("ts", "")
+
+
+def _already_landed(token: str, channel_id: str, root_ts: str, url: str) -> bool:
+    """True when this thread already says the PR landed. Another machine may
+    have noticed the same merge first; its marker is not on this one."""
+    body = _call("conversations.replies", token,
+                 params={"channel": channel_id, "ts": root_ts, "limit": 200})
+    return any(url in (m.get("text") or "") and "landed in" in m["text"]
+               for m in (body or {}).get("messages", []))
+
+
+def announce_pr_landed(cfg: Config, slug: str, pr: int, title: str, url: str,
+                       merger: str = "", summary: str = "",
+                       channel_id: str = "", root_ts: str = "",
+                       ) -> tuple[str, str, bool]:
+    """D42: `announce_super_merge` for one ordinary PR, threaded the same way.
+
+    *channel_id* is where it was announced, which may not be this config's
+    channel. Returns (channel_id, root_ts, posted): posted is False when the
+    thread already said so, and the first two are empty when Slack failed.
+    """
+    if not enabled(cfg):
+        return "", "", False
+    token = _token(cfg)
+    channel_id = channel_id or _resolve_channel(cfg, token) or ""
+    if not channel_id:
+        return "", "", False
+    thread = root_ts or _find_pr_message_ts(token, channel_id, url)
+    if thread and _already_landed(token, channel_id, thread, url):
+        return channel_id, thread, False
+
+    safe = title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = f"✅ <{url}|#{pr} {safe}> landed in <https://github.com/{slug}|{slug}>"
+    text += f", merged by {merger.rstrip('.')}." if merger else "."
+    payload = {"channel": channel_id, "unfurl_links": False,
+               "text": text + summary_line(summary, title)}
+    if thread:
+        payload["thread_ts"] = thread
+    body = _call("chat.postMessage", token, payload=payload)
+    if not body:
+        return "", "", False
+    return channel_id, thread or body.get("ts", ""), True
 
 
 def announce_super(cfg: Config, bundle, url: str, thesis: str = "",

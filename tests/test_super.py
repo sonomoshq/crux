@@ -44,6 +44,15 @@ from crux.models import (SUPER_ENV, Bundle, BundleMember, Candidate, ChangeMap,
                          SuperAnnotation, SuperCheck)
 
 
+def setUpModule() -> None:
+    # D42: merges and hooks look for landed PRs. Never this machine's real
+    # ones: that would post to the real Slack channel.
+    for name in ("due", "report_quietly"):
+        patch = mock.patch(f"crux.landed.{name}", return_value=False)
+        patch.start()
+        unittest.addModuleCleanup(patch.stop)
+
+
 def git(args: list[str], cwd: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True,
                           text=True, check=True).stdout.strip()

@@ -2358,6 +2358,32 @@ def _ensure_serving(cfg, log: logging.Logger) -> None:
         log.info("could not check the crux serve port: %s", exc)
 
 
+def _sweep_landed(log: logging.Logger) -> None:
+    """D42: look, in the background, for announced PRs that have since merged.
+    Costs a directory read when there are none. Never raises."""
+    try:
+        import crux.landed as landed
+        if landed.due():
+            _spawn_detached(["landed"], log)
+    except Exception as exc:  # noqa: BLE001 — a hook never raises at the user
+        log.info("could not look for landed PRs: %s", exc)
+
+
+def _cmd_landed(args: argparse.Namespace) -> int:
+    """`crux landed`: tell Slack about announced PRs that have merged."""
+    import crux.config as config
+    import crux.landed as landed
+    if args.delay:
+        time.sleep(args.delay)
+    cfg = config.load(os.getcwd())
+    done = landed.sweep(cfg)
+    for ref in done:
+        logging.getLogger(LOG_NAME).info("landed: told Slack about %s", ref)
+    print("\n".join(f"Posted to Slack: {ref} landed" for ref in done)
+          or "Nothing new has landed.")
+    return 0
+
+
 def _spawn_detached(crux_args: list[str], log: logging.Logger) -> None:
     """Run ``crux <crux_args>`` fully detached, output appended to the log.
 
@@ -2465,6 +2491,7 @@ def _cmd_hook_prepush(args: argparse.Namespace) -> int:
     # the loopback service is up, so bring it up here rather than leaving a
     # reader to discover a dead link. Costs one connect to localhost.
     _ensure_serving(hook_cfg, log)
+    _sweep_landed(log)
     # D28: every outgoing human commit must carry its Crux summary BEFORE any
     # refs move. Reuse the standalone command's tested body; exit 1 = the shas
     # git resolved for this push went stale, so stop it (the shim propagates 1).
@@ -2588,6 +2615,7 @@ def _cmd_hook_postcheckout(args: argparse.Namespace) -> int:
         # the reflog below is what tells them apart.
         if args.branch_flag != "1":
             return 0
+        _sweep_landed(log)
         branch = gitio.run_git(["rev-parse", "--abbrev-ref", "HEAD"])
         if not branch or branch == "HEAD":
             return 0
@@ -2661,6 +2689,7 @@ def _cmd_claude_session_start_hook(args: argparse.Namespace) -> int:
     except CruxError:
         root = os.getcwd()  # not a repo: the global config still names the port
     _ensure_serving(config.load(root), log)
+    _sweep_landed(log)
     return 0
 
 
@@ -3001,6 +3030,13 @@ def _build_parser() -> argparse.ArgumentParser:
     merge_p.add_argument("--yes", action="store_true",
                          help="merge without the confirmation prompt")
     merge_p.set_defaults(func=_cmd_merge)
+
+    landed_p = sub.add_parser(
+        "landed",
+        help="tell Slack about announced PRs that have merged since (D42); "
+             "the hooks run this by themselves")
+    landed_p.add_argument("--delay", type=int, default=0, help=argparse.SUPPRESS)
+    landed_p.set_defaults(func=_cmd_landed)
 
     serve_p = sub.add_parser(
         "serve",

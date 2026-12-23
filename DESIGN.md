@@ -892,6 +892,21 @@ ordered.
     list. The two disagreed whenever the model left a member out — the brief appended it
     alphabetically, the merge in member order — and a plan that is not the plan is worse
     than none.
+- **D42 — An ordinary PR says it landed too (extends D16):** the "✅ landed" reply a super
+  PR gets, for a PR on its own, in the thread that announced it.
+  - **Noticed, not pushed.** `superact.merge_pr` / `admin_merge_pr` report their own merge.
+    Most PRs are merged elsewhere, and Crux has no webhook and polls nothing (D40), so the
+    marker `announce_pr` leaves per PR doubles as a to-do list: pre-push, post-checkout and
+    SessionStart start a detached `crux landed` when a marker is unsettled (at most every
+    two minutes), and so does a `gh pr merge` seen by the Claude hook. If the announcing
+    machine stays idle, the message waits. That is the cost of having no server.
+  - **Once.** The PR's announce lock is held across the check and the post, and the marker
+    is then `settled`; the thread itself is read first, because a teammate's Crux may have
+    said it already.
+  - **Silent when unsure or stale.** An unreadable PR is not a merged one and is asked again
+    later. Closed unmerged, merged over a week ago, or landed inside a super PR settles
+    without a word. Markers from before D42 name no repo and are skipped, so upgrading
+    does not replay old merges.
 
 
 ## The card (reviewer-facing comment)
@@ -1057,6 +1072,7 @@ changed, and nothing that's called from 5+ places modified. Every number is conf
 | `crux/serve.py` | D38 `serve(cfg, port)` — `ThreadingHTTPServer` bound to 127.0.0.1 only. `GET /super/<n>/merge|checkout|close` and `GET /pr/<owner>/<repo>/<n>/merge` render confirm pages (never act), `POST` the same paths act (`admin-merge` too), gated on a per-process token and a `Sec-Fetch-Site` check; `GET /health` for liveness, returning the service's own pid. `ensure_running(cfg, log) -> "crux"|"other"|"free"|"disabled"` (the D38 autostart) · `probe(port)` · `service_pid(port)` · `stop(port) -> "stopped"|"free"|"other"|"failed"` (SIGTERM then SIGKILL, by pid, never by name) · `restart(cfg, port, log) -> "restarted"|"started"|"other"|"disabled"|"failed"` (behind `crux serve --restart`: the service is the one process that outlives its command, so an edit to Crux's own source never reaches it otherwise) · `start_background(cfg, port)` for tests |
 | `crux/superpost.py` | D37: `publish(bundle, card) -> (issue_number, url)` (sticky issue in the bundle's home repo) · `link_members(bundle, url) -> problems` · `comment(slug, n, body)` · `close_issue(bundle)` · `publish_test_steps(bundle, steps)` (D37: the sticky verification comment under the brief) |
 | `crux/slack.py` (D37 additions) | `super_id(bundle) -> str` (GitHub's issue number, not the local counter) · `repo_names(members, cap=4) -> str` (bare repo names, deduped, `+N` past the cap) · `announce_super(cfg, bundle, url, thesis, previous_ts, authors) -> (channel, ts)` (keyed on the bundle, not a repo; the id links the brief; threads on re-brief; no unfurl) · `announce_super_merge(cfg, bundle, url, results, root_ts) -> (channel, ts)` (replies in the bundle's thread with what landed and what blocked) |
+| `crux/landed.py` | D42: `pending() -> [(slug, pr)]` · `due() -> bool` (should a hook start a sweep; local files only) · `report(cfg, slug, pr) -> bool` · `report_quietly(slug, pr)` (after Crux's own merge; never raises) · `sweep(cfg) -> list[str]` |
 | `crux/supermerge.py` | D37: `run(bundle, method="squash", skip=None) -> list[BundleMember]` (land-what-can; sets `state`/`error` per member) · `order_members(bundle)` (members missing from `order` land last, never dropped) · `summary(results) -> str` · `resolve_method(bundle, cfg, explicit="") -> str` (D41: `--method` > the bundle's > `[super] merge_method` > squash) · `method_label(method) -> str` |
 | `crux/superpr.py` | D37 orchestration shared by the CLI and the plugin: `home_repo(cfg) -> str` (`[super] home`; an error, never a guess) · `needs_pr(picks) -> list[Candidate]` (the selected branches with no PR yet — what the front end names before pushing) · `create(cfg, picks, name="", progress=None, base="", dry_run=False) -> (Bundle, problems)` (opens PRs for selected branches without one, pushing with `SUPER_ENV` set so the pre-push hook stands down; unnamed bundles take the first member's branch) · `add(cfg, bundle, picks, ..., dry_run=False) -> (Bundle, problems)` and `remove(bundle, picks, dry_run=False) -> (Bundle, problems)` (membership after the fact, keeping the number; `dry_run` returns an unsaved copy and opens no PR) · `_members_from(...)` (shared by `create` and `add`) · `render_members(bundle)` (numbered, in stored order, for the remove picker) · `refresh(bundle, cfg, ...) -> (card, url, problems)` (D41: keeps a pinned order, appending newcomers) · `merge(bundle, cfg, method="") -> (results, summary)` (resolves the method, D41) · `resolve_refs(bundle, refs) -> list[str]` / `set_landing(bundle, refs=None, unpin=False, method=None) -> Bundle` (D41: a whole order or none, validated before anything changes) · `republish(bundle, cfg) -> (url, problems)` (D41: restamp the brief, no model call) · `render_landing_plan` · `render_list` · `render_show` |
 | `crux/memory.py` | D31: `load(info) -> list[Memory]` · `save(info, memories)` · `absorb(info, proposed, cfg, retract=None) -> (store, notes)` (the ONE write path for review facts: dedupe by id, drop/forget dead anchors, retire the ids the review disproved unless a human added them (D36), cap with human facts last) · `add(info, text, anchor) -> Memory \| None` · `forget(info, ids) -> (removed, missing)` · `clear(info) -> int` (store: `$XDG_CONFIG_HOME/crux/memory/<owner>__<repo>.json`) |
