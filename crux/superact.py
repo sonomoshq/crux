@@ -36,6 +36,7 @@ import crux.bundle as bundle_store
 import crux.cargopatch as cargopatch
 import crux.post as post
 import crux.superpost as superpost
+import crux.supermerge as supermerge
 import crux.superpr as superpr
 from crux.models import Bundle, BundleMember, Config, CruxError
 
@@ -179,6 +180,10 @@ def merge(bundle: Bundle, cfg: Config, login: str = "",
         if member.state == "merged":
             continue
         if member in mine:
+            # Merged by hand on GitHub: nothing left to approve or block on.
+            if supermerge.is_merged(f"{member.owner}/{member.repo}", member.pr):
+                member.state, member.error = "merged", ""
+                continue
             member.state = "blocked"
             member.error = (f"you opened it — GitHub will not take your own "
                             f"approval, so someone else has to approve and "
