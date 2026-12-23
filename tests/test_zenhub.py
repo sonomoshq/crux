@@ -399,9 +399,15 @@ class NamedGhRefsTest(unittest.TestCase):
             "https://github.com/o/there/issues/5",
             "Closes https://github.com/o/there/pull/6"), [])
 
-    def test_a_branch_segment_naming_the_issue_counts(self):
-        for branch in ("fix/318-thing", "feat/issue-318", "fix/gh-318-thing"):
+    def test_a_branch_naming_the_issue_counts(self):
+        for branch in ("318-thing", "fix/318-thing", "bugfix/318_thing",
+                       "jack/hotfix/318-thing", "feat/issue-318",
+                       "fix/gh-318-thing"):
             self.assertEqual(self.refs(branch=branch), [(self.SLUG, 318)], branch)
+
+    def test_a_number_that_is_only_part_of_a_name_is_not_an_issue(self):
+        for branch in ("feat/3-step-wizard", "chore/2026-cleanup", "fix/v2-thing"):
+            self.assertEqual(self.refs(branch=branch), [], branch)
 
     def test_the_prs_own_number_and_zh_refs_are_skipped(self):
         self.assertEqual(self.refs("Closes #42", "Closes ZH-12, fixes zh#13",
