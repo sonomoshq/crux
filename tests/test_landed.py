@@ -87,8 +87,7 @@ class LandedTest(unittest.TestCase):
         self.assertEqual(landed.sweep(self.cfg), [])
         self.assertEqual(self.posts, [{
             "channel": "C0123456", "thread_ts": "1.0", "unfurl_links": False,
-            "text": (f"✅ <{URL}|#7 Add &lt;b&gt; &amp; c> landed in "
-                     "<https://github.com/o/r|o/r>, merged by Sam R."
+            "text": (f"✅ <{URL}|*r PR #7*> landed — merged by Sam R."
                      "\n_Adds a buffer._")}])
         self.assertEqual(landed.pending(), [])
 
@@ -105,7 +104,7 @@ class LandedTest(unittest.TestCase):
 
     def test_a_teammates_crux_already_said_it(self) -> None:
         self.announce()
-        self.thread.append({"text": f"✅ <{URL}|#7 x> landed in o/r."})
+        self.thread.append({"text": f"✅ <{URL}|*r PR #7*> landed — merged."})
         self.pr = merged_pr()
         self.assertEqual(landed.sweep(self.cfg), [])
         self.assertEqual((self.posts, landed.pending()), ([], []))

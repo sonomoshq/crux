@@ -124,7 +124,7 @@ class AnnounceTest(unittest.TestCase):
         payload = self._post_payload()
         self.assertNotIn("thread_ts", payload)     # a brand-new top-level message
         self.assertIn(self.URL, payload["text"])
-        self.assertIn("New PR", payload["text"])
+        self.assertIn("r PR #7", payload["text"])
 
     def test_every_pr_post_carries_a_one_sentence_summary(self):
         self._run([{"text": "chatter", "ts": "1.0"}], summary="Adds a buffer.")
@@ -144,26 +144,15 @@ class AnnounceTest(unittest.TestCase):
         self.assertEqual(slack.summary_line("", ""), "")
         self.assertLess(len(slack.summary_line("word " * 200)), 260)
 
-    def test_new_message_names_the_repo_linked_before_the_pr_link(self):
-        # The channel carries several repos' PRs: the announcement links the
-        # repo by name (owner/repo) ahead of the PR link.
-        self._run([{"text": "unrelated chatter", "ts": "1.0"}])
-        text = self._post_payload()["text"]
-        repo_link = "<https://github.com/o/r|o/r>"
-        self.assertIn(repo_link, text)
-        self.assertLess(text.index(repo_link), text.index(self.URL))
-
-    def test_author_is_credited_before_the_repo_and_the_links(self):
-        # Who wrote it is the first thing a scanning reader needs; the repo
-        # and the PR link follow.
+    def test_new_message_reads_name_author_title(self):
+        # The channel carries several repos' PRs, so the link names the repo.
         self._run([{"text": "x", "ts": "1.0"}], author="Fixture A.")
-        text = self._post_payload()["text"]
-        self.assertIn("New PR up for review by Fixture A. in", text)
-        self.assertLess(text.index("Fixture A."), text.index("github.com"))
+        self.assertTrue(self._post_payload()["text"].startswith(
+            f"🔍 <{self.URL}|*r PR #7*> by Fixture A. — My PR\n"))
 
     def test_unknown_author_still_reads_as_a_sentence(self):
         self._run([{"text": "x", "ts": "1.0"}])
-        self.assertIn("New PR up for review in", self._post_payload()["text"])
+        self.assertIn("*r PR #7*> — My PR", self._post_payload()["text"])
 
     def test_threads_when_pr_already_in_channel(self):
         ch, ts = self._run(
@@ -194,7 +183,7 @@ class AnnounceTest(unittest.TestCase):
         self._run([{"text": f"here it is <{self.URL}|#7>", "ts": "999.000"}],
                   head="n" * 40)  # a new push: same head would dedupe
         reply = self._post_payload()["text"]
-        self.assertIn("New commits pushed", reply)
+        self.assertIn("new commits pushed", reply)
         for text in (first, reply):
             self.assertNotIn("Crux", text)
             self.assertNotIn("reviewed", text)

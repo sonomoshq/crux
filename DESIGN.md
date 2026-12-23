@@ -900,6 +900,9 @@ ordered.
     SessionStart start a detached `crux landed` when a marker is unsettled (at most every
     two minutes), and so does a `gh pr merge` seen by the Claude hook. If the announcing
     machine stays idle, the message waits. That is the cost of having no server.
+  - **Same words for both.** A PR and a super PR share one format for new, updated and
+    landed (`_new_text`, `_updated_text`, `_landed_text` in `crux/slack.py`): a linked
+    name ("Crux PR #18", "Super PR #17"), what happened, a dash, the detail.
   - **Once.** The PR's announce lock is held across the check and the post, and the marker
     is then `settled`; the thread itself is read first, because a teammate's Crux may have
     said it already.

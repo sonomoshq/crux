@@ -94,10 +94,9 @@ def _read(slug: str, pr: int) -> dict | None:
     return data if isinstance(data, dict) and "state" in data else None
 
 
-def _merger(data: dict) -> str:
-    """"Firstname L." of whoever merged it, else their login, else ""."""
+def person(login: str) -> str:
+    """"Firstname L." for a GitHub login, else the login, else ""."""
     import crux.post as post
-    login = str((data.get("merged_by") or {}).get("login") or "")
     if not login:
         return ""
     name = ""
@@ -144,7 +143,8 @@ def report(cfg: Config, slug: str, pr: int) -> bool:
         if not quiet:
             channel, ts, posted = slack.announce_pr_landed(
                 cfg, slug, pr, str(data.get("title") or f"#{pr}"),
-                f"https://github.com/{slug}/pull/{pr}", merger=_merger(data),
+                f"https://github.com/{slug}/pull/{pr}",
+                merger=person(str((data.get("merged_by") or {}).get("login") or "")),
                 summary=str(saved.get("summary") or ""),
                 channel_id=str(saved.get("channel") or ""),
                 root_ts=str(saved.get("ts") or ""))
