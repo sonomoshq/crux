@@ -25,9 +25,11 @@ PRs move, without asking the picker again.
 from __future__ import annotations
 
 import copy
+import json
 import logging
 from typing import Callable
 
+import crux.blurb as blurb
 import crux.bundle as bundle_store
 import crux.candidates as candidates
 import crux.clones as clones
@@ -399,6 +401,34 @@ def _memories(diffs: list[superdiff.RepoDiff], cfg: Config) -> list[Memory]:
     return out
 
 
+def _summary_from_titles(bundle: Bundle) -> str:
+    """One sentence about the bundle without Claude: its PRs' titles.
+
+    The last resort: `--no-llm`, or Claude could not be reached. Best-effort:
+    with no title to be had, the bundle's own name is still something to read.
+    """
+    titles: list[str] = []
+    for m in bundle.members:
+        try:
+            out = post._run_gh(["pr", "view", str(m.pr), "--repo",
+                                f"{m.owner}/{m.repo}", "--json", "title"],
+                               rest=("GET",
+                                     f"repos/{m.owner}/{m.repo}/pulls/{m.pr}"))
+            title = str(json.loads(out or "{}").get("title") or "").strip()
+        except (CruxError, ValueError, AttributeError) as exc:
+            log.info("no title for %s: %s", _ref(m), exc)
+            continue
+        if title and title not in titles:
+            titles.append(title)
+    if not titles:
+        return bundle.name
+    if len(titles) == 1:
+        return titles[0]
+    more = len(titles) - 2
+    tail = f", and {more} more" if more > 0 else ""
+    return f"{titles[0]}; {titles[1]}{tail}"
+
+
 def refresh(bundle: Bundle, cfg: Config, repo_root: str | None = None,
             no_llm: bool = False, publish: bool = True,
             ) -> tuple[str, str, list[str]]:
@@ -435,6 +465,10 @@ def refresh(bundle: Bundle, cfg: Config, repo_root: str | None = None,
     # Set before rendering: the card carries the bundle's state (D38), and the
     # steps are part of what a teammate's machine needs.
     bundle.test_steps = list(annotation.integration_test)
+    bundle.summary = (annotation.thesis
+                      or ("" if no_llm else blurb.from_commits(
+                          [rd.info() for rd in diffs], cfg))
+                      or _summary_from_titles(bundle))
     card = superrender.render_card(bundle, annotation, diffs, cfg)
     if not publish:
         # A dry run must show everything the real one would post, or the

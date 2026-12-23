@@ -88,6 +88,7 @@ def _from_dict(data: dict) -> Bundle:
         suggested_order=[str(x) for x in data.get("suggested_order", [])
                          if isinstance(x, str)],
         order_why=str(data.get("order_why", "") or ""),
+        summary=str(data.get("summary", "") or ""),
     )
 
 
@@ -217,6 +218,7 @@ def encode_state(bundle: Bundle) -> str:
         "merge_method": bundle.merge_method,
         "suggested_order": list(bundle.suggested_order),
         "order_why": bundle.order_why,
+        "summary": bundle.summary,
         "members": [
             {"owner": m.owner, "repo": m.repo, "branch": m.branch, "pr": m.pr,
              "base": m.base, "author": m.author, "state": m.state}
@@ -275,6 +277,7 @@ def _adopt(local: Bundle, fresh: Bundle) -> Bundle:
     local.merge_method = fresh.merge_method
     local.suggested_order = fresh.suggested_order
     local.order_why = fresh.order_why
+    local.summary = fresh.summary or local.summary
     local.rev = fresh.rev
     if fresh.issue:
         local.issue = fresh.issue

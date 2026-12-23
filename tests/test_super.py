@@ -673,6 +673,82 @@ class TestSuperSlack(unittest.TestCase):
         self.assertNotIn("blocked", self._post()["text"])
 
 
+class TestSuperSlackSummary(TestSuperSlack):
+    """Every post about a bundle says in one sentence what it does, whether or
+    not a review wrote that sentence."""
+
+    def _bundle(self) -> Bundle:
+        b = super()._bundle()
+        b.name, b.summary = "the name", "What it does."
+        return b
+
+    def _text(self, call) -> str:
+        with mock.patch("crux.slack.urllib.request.urlopen",
+                        side_effect=self._fake([])):
+            call(Config(slack_channel="C0123456"))
+        return self._post()["text"]
+
+    def test_the_first_post_without_a_thesis(self) -> None:
+        import crux.slack as slack
+        self.assertTrue(self._text(lambda cfg: slack.announce_super(
+            cfg, self._bundle(), self.URL)).endswith("\n_What it does._"))
+
+    def test_the_update_in_the_thread(self) -> None:
+        self._announce([{"text": f"see {self.URL}", "ts": "9.9"}])
+        self.assertTrue(self._post()["text"].endswith("\n_does one thing_"))
+
+    def test_the_ask_for_a_merger(self) -> None:
+        import crux.slack as slack
+        b = self._bundle()
+        self.assertTrue(self._text(lambda cfg: slack.announce_super_needs_merger(
+            cfg, b, self.URL, "me", b.members)).endswith("\n_What it does._"))
+
+    def test_the_merge_report_landed_and_blocked(self) -> None:
+        import crux.slack as slack
+        for state in ("merged", "blocked"):
+            self.calls.clear()
+            r = [BundleMember(owner="o", repo="A", branch="x", pr=1, state=state)]
+            self.assertTrue(self._text(lambda cfg: slack.announce_super_merge(
+                cfg, self._bundle(), self.URL, r)).endswith("\n_What it does._"))
+
+    def test_a_bundle_saved_before_summaries_shows_its_name(self) -> None:
+        import crux.slack as slack
+        b = self._bundle()
+        b.summary = ""
+        self.assertTrue(self._text(lambda cfg: slack.announce_super(
+            cfg, b, self.URL)).endswith("\n_the name_"))
+
+    def test_the_summary_travels_in_the_brief(self) -> None:
+        rebuilt = bundle_store.decode_state(
+            bundle_store.encode_state(self._bundle()), "o/pr-bundles")
+        self.assertEqual(rebuilt.summary, "What it does.")
+
+
+class TestSummaryFromTitles(unittest.TestCase):
+    """`--no-llm` writes no thesis, so the PR titles make the sentence."""
+
+    def _summary(self, *titles) -> str:
+        import crux.superpr as superpr
+        b = Bundle(number=1, name="the name", members=[
+            BundleMember(owner="o", repo="A", branch="x", pr=i + 1)
+            for i in range(len(titles))])
+        out = [t if isinstance(t, Exception) else json.dumps({"title": t})
+               for t in titles]
+        with mock.patch("crux.superpr.post._run_gh", side_effect=out):
+            return superpr._summary_from_titles(b)
+
+    def test_the_same_title_everywhere_is_said_once(self) -> None:
+        self.assertEqual(self._summary("Bump X", "Bump X"), "Bump X")
+
+    def test_different_titles_are_joined_and_capped(self) -> None:
+        self.assertEqual(self._summary("A", "B"), "A; B")
+        self.assertEqual(self._summary("A", "B", "C", "D"), "A; B, and 2 more")
+
+    def test_github_out_of_reach_falls_back_to_the_name(self) -> None:
+        from crux.models import PostError
+        self.assertEqual(self._summary(PostError("no gh")), "the name")
+
+
 class TestBundleSlackState(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

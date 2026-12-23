@@ -245,8 +245,31 @@ def repo_names(members: list, cap: int = 4) -> str:
     return ", ".join(seen)
 
 
+_SUMMARY_MAX = 240  # characters; past this it is a paragraph, not a sentence
+
+
+def summary_line(*candidates: str) -> str:
+    """The one-sentence summary every Slack post ends with, as "\\n_..._".
+
+    The first candidate with any text wins, so callers list them best first:
+    the review's sentence, then whatever is known without a review. Escaped
+    for Slack's markup, because a title may hold `<`, `>` or `&`.
+    """
+    for text in candidates:
+        text = " ".join((text or "").split())
+        if not text:
+            continue
+        if len(text) > _SUMMARY_MAX:
+            text = text[:_SUMMARY_MAX].rsplit(" ", 1)[0] + "…"
+        text = (text.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;"))
+        return f"\n_{text}_"
+    return ""
+
+
 def announce_pr(cfg: Config, info: RepoInfo, pr: int, title: str, url: str,
-                previous_ts: str = "", author: str = "") -> tuple[str, str]:
+                previous_ts: str = "", author: str = "",
+                summary: str = "") -> tuple[str, str]:
     """Announce PR *pr* in the configured channel, or thread an update under an
     existing announcement. Returns (channel_id, root_ts) — empty strings when
     Slack is disabled or the call failed.
@@ -254,6 +277,8 @@ def announce_pr(cfg: Config, info: RepoInfo, pr: int, title: str, url: str,
     Order (per the requirement): check the channel for the PR link FIRST; only
     post a new message if it is not already linked. previous_ts (the saved
     RunState ts) is a fallback for links that scrolled past the scanned history.
+    *summary* is the one-sentence line under the message; without one the PR
+    title stands in, so no post goes out bare.
     """
     if not enabled(cfg):
         return "", ""
@@ -276,7 +301,8 @@ def announce_pr(cfg: Config, info: RepoInfo, pr: int, title: str, url: str,
         if prev.get("head") == info.head_sha and prev.get("ts"):
             return prev.get("channel", channel_id), prev["ts"]
         channel, ts = _announce_unlocked(token, channel_id, info, pr, title,
-                                         url, repo_link, previous_ts, author)
+                                         url, repo_link, previous_ts, author,
+                                         summary)
         if ts:
             marker.write({"channel": channel, "ts": ts, "head": info.head_sha})
         return channel, ts
@@ -321,13 +347,14 @@ def _announce_lock(info: RepoInfo, pr: int):
 
 
 def _announce_unlocked(token, channel_id, info, pr, title, url, repo_link,
-                       previous_ts, author) -> tuple[str, str]:
+                       previous_ts, author, summary="") -> tuple[str, str]:
     root_ts = _find_pr_message_ts(token, channel_id, url) or previous_ts
     if root_ts:
         _call("chat.postMessage", token, payload={
             "channel": channel_id,
             "thread_ts": root_ts,
-            "text": f"🔄 New commits pushed to <{url}|#{pr} {title}>",
+            "text": (f"🔄 New commits pushed to <{url}|#{pr} {title}>"
+                     + summary_line(summary, title)),
         })
         return channel_id, root_ts
 
@@ -337,7 +364,7 @@ def _announce_unlocked(token, channel_id, info, pr, title, url, repo_link,
         "channel": channel_id,
         "unfurl_links": True,
         "text": (f"🔍 New PR up for review{who} in {repo_link}: "
-                 f"<{url}|#{pr} {title}>"),
+                 f"<{url}|#{pr} {title}>" + summary_line(summary, title)),
     })
     if not body:
         return "", ""
@@ -369,13 +396,15 @@ def announce_super(cfg: Config, bundle, url: str, thesis: str = "",
     where = repo_names(bundle.members)
     label = (f"Super PR {super_id(bundle)} — {len(bundle.members)} PRs across "
              f"{where}")
+    about = summary_line(thesis, bundle.summary, bundle.name)
 
     root_ts = _find_pr_message_ts(token, channel_id, url) or previous_ts
     if root_ts:
         _call("chat.postMessage", token, payload={
             "channel": channel_id,
             "thread_ts": root_ts,
-            "text": f"🔄 <{url}|{label}> was updated — Crux refreshed the brief.",
+            "text": (f"🔄 <{url}|{label}> was updated — Crux refreshed the brief."
+                     + about),
         })
         return channel_id, root_ts
 
@@ -386,8 +415,7 @@ def announce_super(cfg: Config, bundle, url: str, thesis: str = "",
     text = f"🦸 <{url}|*Super PR {super_id(bundle)}*>"
     text += f" {by}" if by else ""
     text += f" — {len(bundle.members)} PRs across {where}"
-    if thesis:
-        text += f"\n_{thesis}_"
+    text += about
     body = _call("chat.postMessage", token, payload={
         "channel": channel_id,
         "unfurl_links": False,  # the brief is a private issue; a preview leaks
@@ -418,7 +446,8 @@ def announce_super_needs_merger(cfg: Config, bundle, url: str, login: str,
     text = (f"🙋 Super PR {super_id(bundle)} is ready to land and needs "
             f"*someone other than @{login}* to merge it — they opened {wrote}, "
             f"so GitHub will not take their approval on it.\n"
-            f"Open the brief and press *Merge this super PR*: {url}")
+            f"Open the brief and press *Merge this super PR*: {url}"
+            + summary_line(bundle.summary, bundle.name))
 
     payload = {"channel": channel_id, "text": text, "unfurl_links": False}
     thread = _find_pr_message_ts(token, channel_id, url) or root_ts
@@ -456,6 +485,7 @@ def announce_super_merge(cfg: Config, bundle, url: str,
     else:
         text = (f"✅ Super PR {super_id(bundle)} landed — all {len(landed)} "
                 f"PR{'s' if len(landed) != 1 else ''} merged.")
+    text += summary_line(bundle.summary, bundle.name)
 
     payload = {"channel": channel_id, "text": text, "unfurl_links": False}
     thread = _find_pr_message_ts(token, channel_id, url) or root_ts

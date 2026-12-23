@@ -317,7 +317,9 @@ def _post_failure(info: RepoInfo | None, pr: int | None, exc: CruxError,
 # crux run  (and preview)
 # ---------------------------------------------------------------------------
 
-def _announce_slack(cfg, info: RepoInfo, pr: int, previous, log) -> tuple[str, str]:
+def _announce_slack(cfg, info: RepoInfo, pr: int, previous, log,
+                    summary: str = "", use_llm: bool = True,
+                    ) -> tuple[str, str]:
     """D16: post the PR to the Slack channel, or thread an update under an
     existing announcement. Best-effort; returns ('', '') when Slack is disabled
     or the call fails. previous.slack_ts is the fallback thread ts when the PR
@@ -330,12 +332,18 @@ def _announce_slack(cfg, info: RepoInfo, pr: int, previous, log) -> tuple[str, s
         title = post.pr_title_from_commits(info)
         url = f"https://github.com/{info.owner}/{info.repo}/pull/{pr}"
         prev_ts = previous.slack_ts if previous else ""
+        if not summary and use_llm:
+            # No review this time (trivial change, failed run): one sentence
+            # from the commits. If that fails too, the title stands in.
+            import crux.blurb as blurb
+            summary = blurb.from_commits([info], cfg)
         # Falls back to the local git identity when the lookup fails, so the
         # line still says who pushed rather than dropping the credit.
         _, author = post.pr_meta(info, pr)
         channel, ts = slack.announce_pr(
             cfg, info, pr, title, url, prev_ts,
-            author=slack.short_name(author or post.author_name(info)))
+            author=slack.short_name(author or post.author_name(info)),
+            summary=summary)
         if ts:
             log.info("announced PR #%d to slack channel %s", pr, channel)
             post.notify_tty(f"💬 Crux: posted PR #{pr} to Slack")
@@ -356,7 +364,7 @@ def _announce_slack(cfg, info: RepoInfo, pr: int, previous, log) -> tuple[str, s
 
 
 def _announce_despite_failure(cfg, info: RepoInfo | None, pr: int | None,
-                              log) -> None:
+                              log, use_llm: bool = True) -> None:
     """D16 is independent of the card: a run that failed or crashed still
     posts the PR to Slack when Slack is configured. announce_pr finds an
     existing message for the PR link first and threads under it, so this
@@ -377,7 +385,7 @@ def _announce_despite_failure(cfg, info: RepoInfo | None, pr: int | None,
             previous = cache.load(info, pr)
         except Exception:
             previous = None
-        _announce_slack(cfg, info, pr, previous, log)
+        _announce_slack(cfg, info, pr, previous, log, use_llm=use_llm)
     except Exception as exc:
         log.warning("slack announce after a failed run failed for PR #%s: %s",
                     pr, exc)
@@ -560,7 +568,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
                                 "No review needed — trivial change")
                 post.notify_tty(
                     f"✅ Crux: no review needed for PR #{pr} (trivial change)")
-                slack_channel, slack_ts = _announce_slack(cfg, info, pr, previous, log)
+                slack_channel, slack_ts = _announce_slack(
+                    cfg, info, pr, previous, log, use_llm=not args.no_llm)
             state = RunState(
                 version=STATE_VERSION, branch=info.branch,
                 base_sha=info.base_sha, head_sha=info.head_sha,
@@ -684,7 +693,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
         # D16: announce the PR to Slack (or thread an update under an existing
         # message), and remember the thread ts for the next push.
-        slack_channel, slack_ts = _announce_slack(cfg, info, pr, previous, log)
+        slack_channel, slack_ts = _announce_slack(
+            cfg, info, pr, previous, log, summary=annotation.summary,
+            use_llm=not args.no_llm)
 
         state = RunState(
             version=STATE_VERSION, branch=info.branch,
@@ -707,7 +718,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
             # detached run would otherwise die with nothing on the terminal.
             _tty_failure("the review run failed")
         if scoped and not args.dry_run:
-            _announce_despite_failure(cfg, info, pr, log)
+            _announce_despite_failure(cfg, info, pr, log,
+                                      use_llm=not args.no_llm)
         return 0
     except Exception as exc:
         log.exception("crux run crashed")
@@ -718,7 +730,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
                              dry_run=args.dry_run):
             _tty_failure("the review run crashed")
         if scoped and not args.dry_run:
-            _announce_despite_failure(cfg, info, pr, log)
+            _announce_despite_failure(cfg, info, pr, log,
+                                      use_llm=not args.no_llm)
         return 0
     finally:
         held.close()
