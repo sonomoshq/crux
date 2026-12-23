@@ -122,6 +122,14 @@ def _explain(slug: str, pr: int, data: dict) -> str:
     return reason
 
 
+def is_merged(slug: str, pr: int) -> bool:
+    """Whether GitHub already has the PR merged; unreadable counts as no."""
+    try:
+        return bool(_pr_state(slug, pr).get("merged"))
+    except CruxError:
+        return False
+
+
 def _merge_one(slug: str, pr: int, method: str) -> tuple[bool, str]:
     """Attempt one merge. Returns (merged, error)."""
     try:
