@@ -285,6 +285,55 @@ def named_zh_numbers(*texts: str) -> list[int]:
     return found
 
 
+# GitHub issues a PR says it finishes: a closing keyword, then `#N`, `repo#N`,
+# `owner/repo#N`, `GH-N` or the issue's URL. A passing "see #N" is not one —
+# what gets linked is closed when the PR lands. Each is still only a candidate:
+# Zenhub must know it as an open, non-planning issue.
+_CLOSING_REF_RE = re.compile(
+    r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b:?\s+"
+    r"(?:https?://github\.com/(?P<url>[\w.-]+/[\w.-]+)/issues/"
+    r"|(?:(?:(?P<owner>[\w.-]+)/)?(?P<repo>[\w.-]+))?(?:#|GH-))"
+    r"(?P<num>\d{1,6})\b", re.IGNORECASE)
+# A branch naming the issue: `318-thing` (GitHub's own default), `fix/318-…`,
+# `issue-318`, `gh-318`. A number after any other folder is part of the name
+# (`feat/3-step-wizard`).
+_NAMED_BRANCH_RE = re.compile(
+    r"(?:(?:^|(?:^|/)(?:fix|bugfix|hotfix)/)(\d{1,6})[-_]"
+    r"|(?:^|/)(?:gh|issues?)[-_](\d{1,6})(?=[-_/]|$))", re.IGNORECASE)
+# At most this many lookups per PR: a commit list full of `#N` mentions must
+# not turn one review into dozens of Zenhub calls.
+GH_REF_LIMIT = 5
+
+
+def named_gh_refs(slug: str, branch: str, *texts: str,
+                  exclude: int = 0) -> list[tuple[str, int]]:
+    """GitHub issues the branch names or the PR and commits say they close, as
+    (owner/repo, N), in order of first mention. *slug* is the PR's own repo —
+    where a bare `#N` and a branch number point; `repo#N` keeps the PR's owner.
+    *exclude* is the PR's own number. ZH-N is `named_zh_numbers`' business."""
+    owner = slug.split("/", 1)[0]
+    found: list[tuple[str, int]] = []
+
+    def add(ref: tuple[str, int]) -> None:
+        if ref[1] != exclude and ref not in found:
+            found.append(ref)
+
+    for lead in _NAMED_BRANCH_RE.finditer(branch or ""):
+        add((slug, int(lead.group(1) or lead.group(2))))
+    for text in texts:
+        for m in _CLOSING_REF_RE.finditer(text or ""):
+            url, repo, num = m.group("url"), m.group("repo"), int(m.group("num"))
+            if url:
+                add((url, num))
+            elif (repo or "").lower() == "zh":
+                continue
+            elif repo:
+                add((f"{m.group('owner') or owner}/{repo}", num))
+            else:
+                add((slug, num))
+    return found[:GH_REF_LIMIT]
+
+
 def _words(text: str) -> set[str]:
     return {w for w in re.split(r"[^0-9A-Za-z]+", (text or "").lower())
             if len(w) > 2 and w not in _STOP}
