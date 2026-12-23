@@ -381,6 +381,22 @@ class NamedZhTest(unittest.TestCase):
 class NamedGhRefsTest(unittest.TestCase):
     SLUG = "example-org/Widget"
 
+    def test_an_issue_url_points_at_its_own_repo(self):
+        refs = zenlink.named_gh_refs(
+            "o/here", "main", "see https://github.com/other/there/issues/5")
+        self.assertEqual(refs, [("other/there", 5)])
+
+    def test_a_pull_url_or_foreign_url_path_is_not_an_issue_here(self):
+        refs = zenlink.named_gh_refs(
+            "o/here", "main",
+            "https://github.com/o/there/pull/6 https://example.com/x/issues/7")
+        self.assertEqual(refs, [])
+
+    def test_a_branch_segment_naming_the_issue_counts(self):
+        for branch in ("feat/issue-318", "fix/gh-318-thing"):
+            self.assertEqual(zenlink.named_gh_refs("o/here", branch),
+                             [("o/here", 318)], branch)
+
     def test_every_written_form_resolves_to_a_repo(self):
         self.assertEqual(zenlink.named_gh_refs(
             self.SLUG, "fix/318-no-sg",

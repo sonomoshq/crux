@@ -292,8 +292,13 @@ def named_zh_numbers(*texts: str) -> list[int]:
 _GH_REF_RE = re.compile(
     r"(?:(?<![\w./-])(?:(?P<owner>[\w.-]+)/)?(?P<repo>[\w.-]+))?"
     r"(?:#|\bgh-|\bissues?[-_/])(?P<num>\d{1,6})\b", re.IGNORECASE)
-# A branch segment that starts with the issue number: `fix/318-thing`.
-_BRANCH_NUM_RE = re.compile(r"^(\d{1,6})[-_]")
+# URLs are read whole, so `…/other/issues/5` never reads as issue 5 here.
+_URL_RE = re.compile(r"https?://\S+")
+_ISSUE_URL_RE = re.compile(
+    r"https?://github\.com/([\w.-]+/[\w.-]+)/issues/(\d{1,6})\b", re.IGNORECASE)
+# A branch segment naming the issue: `fix/318-thing`, `feat/issue-318`, `gh-318`.
+_NAMED_BRANCH_RE = re.compile(
+    r"^(?:(?:gh|issues?)[-_](\d{1,6})(?=[-_]|$)|(\d{1,6})[-_])", re.IGNORECASE)
 # At most this many lookups per PR: a commit list full of `#N` mentions must
 # not turn one review into dozens of Zenhub calls.
 GH_REF_LIMIT = 5
@@ -313,11 +318,14 @@ def named_gh_refs(slug: str, branch: str, *texts: str,
             found.append(ref)
 
     for segment in (branch or "").split("/"):
-        lead = _BRANCH_NUM_RE.match(segment)
+        lead = _NAMED_BRANCH_RE.match(segment)
         if lead:
-            add((slug, int(lead.group(1))))
+            add((slug, int(lead.group(1) or lead.group(2))))
     for text in texts:
-        for m in _GH_REF_RE.finditer(text or ""):
+        text = text or ""
+        for url in _ISSUE_URL_RE.finditer(text):
+            add((url.group(1), int(url.group(2))))
+        for m in _GH_REF_RE.finditer(_URL_RE.sub(" ", text)):
             if _ZH_NAMED_RE.match(m.group(0).lstrip()) or (
                     (m.group("repo") or "").lower() == "zh"):
                 continue
