@@ -58,6 +58,7 @@ integrations, memory, and model selection.
 | `crux super new` | Bundle related PRs into one combined review brief. |
 | `crux super refresh 3` | Refresh bundle 3 after its PRs change. |
 | `crux merge` | Confirm, approve as the authenticated reviewer, and attempt to merge this PR. |
+| `crux bump` | Bring a PR's Slack thread back to the end of the channel; `--super 41` for a super PR. |
 | `crux serve` | Run the local service behind card and brief action links. |
 | `crux memory` | List, add, forget, or clear remembered repository facts. |
 | `crux zenhub` | Set up ticket links, inspect them, or sync merged work. |
@@ -517,6 +518,11 @@ On the first push Crux checks the channel for the PR link; if it's absent it
 posts a new message, and every later push replies in that message's thread. It's
 best-effort: if the token or scopes are missing, Crux logs a warning and the
 review proceeds normally.
+
+`crux bump` brings a thread back to the end of the channel when it has scrolled
+away: this branch's PR, `crux bump web#12`, or `crux bump --super 41`. A link to
+either works too. Slack can't move a message, so it replies in the thread and
+shows the reply in the channel. A PR in a super PR bumps the super PR.
 
 ## Zenhub (optional)
 

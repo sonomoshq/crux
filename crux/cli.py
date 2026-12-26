@@ -2358,6 +2358,95 @@ def _ensure_serving(cfg, log: logging.Logger) -> None:
         log.info("could not check the crux serve port: %s", exc)
 
 
+def _bump_target(ref: str, cfg, is_super: bool) -> tuple[str, str, int]:
+    """("pull" | "issues", owner/repo, number) for what `crux bump` was given: a
+    GitHub link, `owner/repo#N`, `repo#N`, `N`, or "" for this branch's PR. A
+    super PR is the issue in `[super] home`, by the number Slack shows."""
+    import re
+    import crux.gitio as gitio
+    import crux.post as post
+    import crux.superpr as superpr
+    link = re.match(r"https?://github\.com/([\w.-]+/[\w.-]+)/"
+                    r"(pull|issues)/(\d+)(?!\w)", ref)
+    if link:
+        return link[2], link[1], int(link[3])
+    if is_super:
+        if not re.fullmatch(r"#?\d+", ref):
+            raise CruxError("which super PR? e.g. `crux bump --super 41`")
+        return "issues", superpr.home_repo(cfg), int(ref.lstrip("#"))
+    short = re.fullmatch(r"(?:(?:([\w.-]+)/)?([\w.-]+)?#)?(\d+)", ref)
+    if ref and not short:
+        raise CruxError(f"{ref!r} is not a pull request; use a link, repo#N "
+                        f"or a number")
+    if short and short[1] and short[2]:
+        return "pull", f"{short[1]}/{short[2]}", int(short[3])
+    info = gitio.repo_info()
+    if short:
+        return "pull", f"{info.owner}/{short[2] or info.repo}", int(short[3])
+    number = post.find_pr(info)
+    if number is None:
+        raise CruxError(f"no open PR for {info.branch} in "
+                        f"{info.owner}/{info.repo}")
+    return "pull", f"{info.owner}/{info.repo}", number
+
+
+def _cmd_bump(args: argparse.Namespace) -> int:
+    """D43 `crux bump`: bring a PR's or super PR's Slack thread to the end of
+    the channel."""
+    import re
+    import crux.bundle as bundle_store
+    import crux.config as config
+    import crux.post as post
+    import crux.slack as slack
+    from crux.models import BundleMember
+    try:
+        cfg = config.load(os.getcwd())
+        kind, slug, number = _bump_target(args.pr, cfg, args.super)
+        bundles = [b for b in bundle_store.load_all() if b.issue]
+        if kind == "pull":
+            # A PR in a super PR has no thread of its own: bump the super PR's.
+            ref = bundle_store.key(*slug.split("/"), number).lower()
+            for b in bundles:
+                if not b.closed and any(
+                        bundle_store.key(m.owner, m.repo, m.pr).lower() == ref
+                        for m in b.members):
+                    kind, slug, number = "issues", b.home, b.issue
+                    break
+        owner, _, repo = slug.partition("/")
+        if kind == "issues":
+            name = f"Super PR #{number}"
+            mine = next((b for b in bundles if b.issue == number
+                         and b.home.lower() == slug.lower()), None)
+            channel, ts = (mine.slack_channel, mine.slack_ts) if mine else ("", "")
+        else:
+            name = f"{repo} PR #{number}"
+            with slack._announce_lock(BundleMember(
+                    owner=owner, repo=repo, branch="", pr=number), number) as m:
+                saved = m.read()
+            channel, ts = str(saved.get("channel") or ""), str(saved.get("ts") or "")
+        api = "pulls" if kind == "pull" else "issues"
+        try:
+            data = json.loads(post._run_gh(["api", f"repos/{slug}/{api}/{number}"]))
+            title, state = str(data["title"]), data["state"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise CruxError(f"could not read {name} from GitHub") from exc
+        if state != "open":
+            raise CruxError(f"{name} is not open any more")
+        # A brief is titled "🦸 Super PR #41: Name [super-pr-41]"; the message
+        # already starts with the number.
+        title = re.sub(r"^\W*Super PR #\d+:\s*|\s*\[super-pr-\d+\]$", "", title)
+        problem = slack.bump(cfg, name, title,
+                             f"https://github.com/{slug}/{kind}/{number}",
+                             channel_id=channel, root_ts=ts)
+        if problem:
+            raise CruxError(problem)
+    except CruxError as exc:
+        print(f"❌ {exc}")
+        return 1
+    print(f"⬆️ Bumped {name} in Slack")
+    return 0
+
+
 def _spawn_detached(crux_args: list[str], log: logging.Logger) -> None:
     """Run ``crux <crux_args>`` fully detached, output appended to the log.
 
@@ -3001,6 +3090,16 @@ def _build_parser() -> argparse.ArgumentParser:
     merge_p.add_argument("--yes", action="store_true",
                          help="merge without the confirmation prompt")
     merge_p.set_defaults(func=_cmd_merge)
+
+    bump_p = sub.add_parser(
+        "bump",
+        help="bring a PR's or super PR's Slack thread back to the end of the "
+             "channel (D43)")
+    bump_p.add_argument("pr", nargs="?", default="",
+                        help="a link, repo#N or N (default: this branch's PR)")
+    bump_p.add_argument("--super", action="store_true",
+                        help="N is a super PR, by the number Slack shows")
+    bump_p.set_defaults(func=_cmd_bump)
 
     serve_p = sub.add_parser(
         "serve",

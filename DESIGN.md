@@ -892,6 +892,12 @@ ordered.
     list. The two disagreed whenever the model left a member out — the brief appended it
     alphabetically, the merge in member order — and a plan that is not the plan is worse
     than none.
+- **D43 — `crux bump` (extends D16, D37):** updates are thread replies, so a PR that stays
+  open for weeks is invisible in the channel. Slack cannot move a message; the bump is a
+  reply in the announcement's thread with `reply_broadcast`, which shows at the end of the
+  channel and still opens the one thread. PRs and super PRs share `slack.bump`. A member of
+  an open super PR bumps the super PR, since that is where its thread is. Only a person
+  runs it, never a hook, and unlike the rest of the Slack code it reports failure.
 
 
 ## The card (reviewer-facing comment)
