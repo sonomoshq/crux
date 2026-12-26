@@ -165,16 +165,26 @@ def _resolve_channel(cfg: Config, token: str) -> str | None:
     return None
 
 
-def _find_pr_message_ts(token: str, channel_id: str, pr_url: str) -> str | None:
-    """Root ts of a recent channel message that links *pr_url*, or None."""
-    body = _call("conversations.history", token,
-                 params={"channel": channel_id, "limit": _HISTORY_SCAN})
-    if not body:
-        return None
-    for msg in body.get("messages", []):
-        if pr_url in (msg.get("text") or ""):
-            # thread the reply under the ROOT message, not a reply within it.
-            return msg.get("thread_ts") or msg.get("ts")
+def _find_pr_message_ts(token: str, channel_id: str, pr_url: str,
+                        pages: int = 1) -> str | None:
+    """Root ts of a channel message that links *pr_url*, or None. Looks at the
+    newest *pages* pages of history."""
+    link = re.compile(re.escape(pr_url) + r"(?!\d)")  # /pull/1 is not /pull/18
+    cursor = ""
+    for _ in range(pages):
+        params = {"channel": channel_id, "limit": _HISTORY_SCAN}
+        if cursor:
+            params["cursor"] = cursor
+        body = _call("conversations.history", token, params=params)
+        if not body:
+            return None
+        for msg in body.get("messages", []):
+            if link.search(msg.get("text") or ""):
+                # thread the reply under the ROOT message, not a reply in it.
+                return msg.get("thread_ts") or msg.get("ts")
+        cursor = (body.get("response_metadata") or {}).get("next_cursor", "")
+        if not cursor:
+            break
     return None
 
 
@@ -369,6 +379,33 @@ def _announce_unlocked(token, channel_id, info, pr, title, url, repo_link,
     if not body:
         return "", ""
     return channel_id, body.get("ts", "")
+
+
+def bump(cfg: Config, name: str, title: str, url: str, channel_id: str = "",
+         root_ts: str = "") -> str:
+    """D43: bring a PR's or super PR's thread back to the end of the channel.
+
+    Slack cannot move a message, so this replies in the thread and shows the
+    reply in the channel too. *channel_id* and *root_ts* are what this machine
+    saved when it announced it; without them the channel is searched, further
+    back than an announcement looks. Returns "" when it worked, else what went
+    wrong: someone asked for this one, so it must not fail quietly.
+    """
+    if not enabled(cfg):
+        return "Slack is not set up here (run `crux setup`)"
+    token = _token(cfg)
+    channel_id = channel_id or _resolve_channel(cfg, token) or ""
+    if not channel_id:
+        return "could not find the Slack channel"
+    thread = root_ts or _find_pr_message_ts(token, channel_id, url, pages=10)
+    if not thread:
+        return f"found no Slack message about {name}"
+    title = title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    body = _call("chat.postMessage", token, payload={
+        "channel": channel_id, "thread_ts": thread, "reply_broadcast": True,
+        "unfurl_links": False,
+        "text": f"⬆️ <{url}|*{name}*> — {title}"})
+    return "" if body else "Slack did not accept the message"
 
 
 def announce_super(cfg: Config, bundle, url: str, thesis: str = "",

@@ -22,6 +22,10 @@ must be a git repo with a GitHub origin):
 - `crux run` — analyze and post/update the sticky PR card (and the Slack
   announcement when configured). Use `crux run --pr N` to target a specific
   PR number.
+- `crux bump` — bring this branch's PR back to the end of the Slack channel, for
+  "bump it" or "nobody has seen it". `crux bump repo#N` for another PR,
+  `crux bump --super N` for a super PR. It posts to the whole channel, so run it
+  only when the user asks.
 - `crux merge` — approve this branch's PR in the user's name and merge it.
   `--pr N` targets another PR, `--admin` merges on admin rights without
   approving (recorded as a comment on the PR), `--yes` skips the confirmation.
