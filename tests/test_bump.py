@@ -80,7 +80,7 @@ class BumpTest(unittest.TestCase):
             self.assertEqual(self.posts, [{
                 "channel": "C0AAAAAAA", "thread_ts": "2.0",
                 "reply_broadcast": True, "unfurl_links": False,
-                "text": f"⬆️ <{PR}|*r PR #1*> — Fix &lt;b&gt;"}])
+                "text": f"⬆️ <{PR}|*r PR #1*> was bumped — Fix &lt;b&gt;"}])
 
     def test_a_pr_this_machine_announced_needs_no_search(self) -> None:
         slack.announce_pr(Config(slack_channel="C0BBBBBBB"), self.info, 1, "t", PR)
@@ -96,7 +96,7 @@ class BumpTest(unittest.TestCase):
             self.assertEqual(self.bump(*ref)[0], 0, ref)
             self.assertEqual(self.posts[0]["thread_ts"], "3.0")
             self.assertEqual(self.posts[0]["text"],
-                             f"⬆️ <{SUPER}|*Super PR #41*> — Pause")
+                             f"⬆️ <{SUPER}|*Super PR #41*> was bumped — Pause")
 
     def test_a_member_bumps_its_super_pr(self) -> None:
         self.bundles = [Bundle(number=4, home="o/home", issue=41, slack_ts="7.0",
