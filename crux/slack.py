@@ -404,7 +404,7 @@ def bump(cfg: Config, name: str, title: str, url: str, channel_id: str = "",
     body = _call("chat.postMessage", token, payload={
         "channel": channel_id, "thread_ts": thread, "reply_broadcast": True,
         "unfurl_links": False,
-        "text": f"⬆️ <{url}|*{name}*> — {title}"})
+        "text": f"⬆️ <{url}|*{name}*> was bumped — {title}"})
     return "" if body else "Slack did not accept the message"
 
 
